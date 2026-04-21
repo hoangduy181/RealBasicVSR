@@ -108,11 +108,14 @@ def main():
         print('[GPU] CUDA not available — running on CPU')
 
     def _vram_str():
+        """Report GPU VRAM visible to ALL processes (driver-level), not just PyTorch."""
         if not cuda_flag:
             return 'N/A'
-        used = torch.cuda.memory_allocated() / 1024 ** 3
-        total = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
-        return f'{used:.2f} GB / {total:.2f} GB'
+        free, total = torch.cuda.mem_get_info(0)
+        used = (total - free) / 1024 ** 3
+        total_gb = total / 1024 ** 3
+        free_gb = free / 1024 ** 3
+        return f'{used:.2f} GB used / {total_gb:.2f} GB total ({free_gb:.2f} GB free)'
 
     with torch.no_grad():
         if isinstance(args.max_seq_len, int):
