@@ -1,6 +1,7 @@
 import argparse
 import glob
 import os
+import time
 
 import cv2
 import mmcv
@@ -101,20 +102,56 @@ def main():
     if torch.cuda.is_available():
         model = model.cuda()
         cuda_flag = True
+        gpu_name = torch.cuda.get_device_name(0)
+        print(f'[GPU] {gpu_name}')
+    else:
+        print('[GPU] CUDA not available — running on CPU')
+
+    def _vram_str():
+        if not cuda_flag:
+            return 'N/A'
+        used = torch.cuda.memory_allocated() / 1024 ** 3
+        total = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
+        return f'{used:.2f} GB / {total:.2f} GB'
 
     with torch.no_grad():
         if isinstance(args.max_seq_len, int):
             outputs = []
-            for i in range(0, inputs.size(1), args.max_seq_len):
+            total_frames = inputs.size(1)
+            n_chunks = (total_frames + args.max_seq_len - 1) // args.max_seq_len
+            chunk_times = []
+
+            for chunk_idx, i in enumerate(range(0, total_frames, args.max_seq_len)):
+                t0 = time.monotonic()
                 imgs = inputs[:, i:i + args.max_seq_len, :, :, :]
+                frame_end = min(i + args.max_seq_len, total_frames)
                 if cuda_flag:
                     imgs = imgs.cuda()
                 outputs.append(model(imgs, test_mode=True)['output'].cpu())
+
+                elapsed = time.monotonic() - t0
+                chunk_times.append(elapsed)
+                avg = sum(chunk_times) / len(chunk_times)
+                remaining = avg * (n_chunks - chunk_idx - 1)
+
+                eta = (f'{int(remaining // 60)}m {int(remaining % 60)}s'
+                       if remaining >= 60 else f'{remaining:.1f}s')
+                print(
+                    f'[{chunk_idx + 1}/{n_chunks}] frames {i + 1}-{frame_end}'
+                    f' | chunk {elapsed:.1f}s | ETA {eta}'
+                    f' | VRAM {_vram_str()}'
+                )
+
             outputs = torch.cat(outputs, dim=1)
         else:
+            print(f'[INFO] Processing all {inputs.size(1)} frames in one shot'
+                  f' | VRAM before: {_vram_str()}')
+            t0 = time.monotonic()
             if cuda_flag:
                 inputs = inputs.cuda()
             outputs = model(inputs, test_mode=True)['output'].cpu()
+            elapsed = time.monotonic() - t0
+            print(f'[INFO] Done in {elapsed:.1f}s | VRAM peak: {_vram_str()}')
 
     if os.path.splitext(args.output_dir)[1] in VIDEO_EXTENSIONS:
         output_dir = os.path.dirname(args.output_dir)
