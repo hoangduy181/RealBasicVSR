@@ -1,7 +1,21 @@
 import argparse
 import glob
+import logging
 import os
 import time
+import warnings
+
+# Suppress noisy third-party deprecation warnings that we cannot fix:
+#   - mmcv v2.0.0 rename notice (library is pinned, irrelevant here)
+#   - torch.load weights_only FutureWarning (inside mmcv's checkpoint loader)
+#   - torch.meshgrid indexing argument warning (inside mmedit's backbone)
+warnings.filterwarnings("ignore", message="On January 1, 2023, MMCV will release")
+warnings.filterwarnings("ignore", category=FutureWarning, module=r"mmcv\.runner\.checkpoint")
+warnings.filterwarnings("ignore", message="torch.meshgrid: in an upcoming release")
+
+# Suppress mmedit INFO logs (e.g. "load checkpoint from torchvision path: …")
+# that fire on every chunk invocation and add no actionable information.
+logging.getLogger("mmedit").setLevel(logging.WARNING)
 
 import cv2
 import mmcv
